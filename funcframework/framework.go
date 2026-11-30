@@ -243,7 +243,7 @@ func wrapTypedFunction(fn interface{}) (http.Handler, error) {
 			writeHTTPErrorResponse(w, http.StatusBadRequest, crashStatus, fmt.Sprintf("%v", err))
 			return
 		}
-		argVal := inputType
+		argVal := reflect.New(inputType)
 
 		if err := json.Unmarshal(body, argVal.Interface()); err != nil {
 			writeHTTPErrorResponse(w, http.StatusBadRequest, crashStatus, fmt.Sprintf("Error while converting input data. %s", err.Error()))
@@ -276,7 +276,7 @@ func handleTypedReturn(w http.ResponseWriter, funcReturn []reflect.Value) {
 	}
 }
 
-func validateTypedFunction(fn interface{}) (*reflect.Value, error) {
+func validateTypedFunction(fn interface{}) (reflect.Type, error) {
 	ft := reflect.TypeOf(fn)
 	if ft.NumIn() != 1 {
 		return nil, fmt.Errorf("expected function to have one parameters, found %d", ft.NumIn())
@@ -287,8 +287,7 @@ func validateTypedFunction(fn interface{}) (*reflect.Value, error) {
 	if ft.NumOut() > 0 && !ft.Out(ft.NumOut()-1).AssignableTo(errorType) {
 		return nil, fmt.Errorf("expected last return type to be of error")
 	}
-	var inputType = reflect.New(ft.In(0))
-	return &inputType, nil
+	return ft.In(0), nil
 }
 
 func wrapCloudEventFunction(ctx context.Context, fn func(context.Context, cloudevents.Event) error) (http.Handler, error) {
