@@ -24,6 +24,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -1119,4 +1120,108 @@ func TestHTTPRequestTimeout(t *testing.T) {
 func cleanup() {
 	os.Unsetenv("FUNCTION_TARGET")
 	registry.Default().Reset()
+}
+
+func TestTypedFunction_NoCrossRequestStateLeakage(t *testing.T) {
+	defer cleanup()
+	target := "TestTypedFunction_NoCrossRequestStateLeakage"
+	os.Setenv("FUNCTION_TARGET", target)
+	functions.Typed(target, func(s customStruct) (customStruct, error) {
+		return s, nil
+	})
+
+	server, err := initServer()
+	if err != nil {
+		t.Fatalf("initServer(): %v", err)
+	}
+	srv := httptest.NewServer(server)
+	defer srv.Close()
+
+	requests := []struct {
+		body string
+		want customStruct
+	}{
+		{body: `{"id": 1, "name": "alice"}`, want: customStruct{ID: 1, Name: "alice"}},
+		{body: `{"id": 2}`, want: customStruct{ID: 2, Name: ""}},
+		{body: `{"name": "bob"}`, want: customStruct{ID: 0, Name: "bob"}},
+	}
+
+	client := &http.Client{}
+	for i, reqCase := range requests {
+		resp, err := client.Post(srv.URL+"/"+target, "application/json", strings.NewReader(reqCase.body))
+		if err != nil {
+			t.Fatalf("request %d failed: %v", i, err)
+		}
+		var got customStruct
+		if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+			resp.Body.Close()
+			t.Fatalf("request %d decode failed: %v", i, err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("request %d status = %d, want %d", i, resp.StatusCode, http.StatusOK)
+		}
+		if got != reqCase.want {
+			t.Errorf("request %d got %+v, want %+v", i, got, reqCase.want)
+		}
+	}
+}
+
+func TestTypedFunction_ConcurrentRequests(t *testing.T) {
+	defer cleanup()
+	target := "TestTypedFunction_ConcurrentRequests"
+	os.Setenv("FUNCTION_TARGET", target)
+	functions.Typed(target, func(s customStruct) (customStruct, error) {
+		time.Sleep(time.Millisecond)
+		return s, nil
+	})
+
+	server, err := initServer()
+	if err != nil {
+		t.Fatalf("initServer(): %v", err)
+	}
+	srv := httptest.NewServer(server)
+	defer srv.Close()
+
+	const workers = 50
+	client := &http.Client{}
+	var wg sync.WaitGroup
+	errs := make(chan error, workers)
+
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			want := customStruct{ID: id, Name: fmt.Sprintf("user-%d", id)}
+			payload, err := json.Marshal(want)
+			if err != nil {
+				errs <- err
+				return
+			}
+			resp, err := client.Post(srv.URL+"/"+target, "application/json", bytes.NewReader(payload))
+			if err != nil {
+				errs <- err
+				return
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				errs <- fmt.Errorf("worker %d status = %d, want %d", id, resp.StatusCode, http.StatusOK)
+				return
+			}
+			var got customStruct
+			if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+				errs <- fmt.Errorf("worker %d decode failed: %v", id, err)
+				return
+			}
+			if got != want {
+				errs <- fmt.Errorf("worker %d got %+v, want %+v", id, got, want)
+			}
+		}(i + 1)
+	}
+
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
 }
