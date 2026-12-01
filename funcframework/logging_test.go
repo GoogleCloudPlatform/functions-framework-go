@@ -10,16 +10,16 @@ import (
 
 func TestLoggingIDExtraction(t *testing.T) {
 	tcs := []struct {
-		name            string
-		headers         map[string]string
-		wantTraceID     string
-		wantSpanID      string
-		wantExecutionID string
-		randomExecutionIdGenerated	bool
+		name                       string
+		headers                    map[string]string
+		wantTraceID                string
+		wantSpanID                 string
+		wantExecutionID            string
+		randomExecutionIdGenerated bool
 	}{
 		{
-			name:    "no IDs",
-			headers: map[string]string{},
+			name:                       "no IDs",
+			headers:                    map[string]string{},
 			randomExecutionIdGenerated: true,
 		},
 		{
@@ -41,7 +41,7 @@ func TestLoggingIDExtraction(t *testing.T) {
 			headers: map[string]string{
 				"X-Cloud-Trace-Context": "0123456789abcdef",
 			},
-			wantTraceID: "0123456789abcdef",
+			wantTraceID:                "0123456789abcdef",
 			randomExecutionIdGenerated: true,
 		},
 		{
@@ -49,8 +49,8 @@ func TestLoggingIDExtraction(t *testing.T) {
 			headers: map[string]string{
 				"X-Cloud-Trace-Context": "0123456789abcdef/aaaaaa",
 			},
-			wantTraceID: "0123456789abcdef",
-			wantSpanID:  "aaaaaa",
+			wantTraceID:                "0123456789abcdef",
+			wantSpanID:                 "aaaaaa",
 			randomExecutionIdGenerated: true,
 		},
 		{
@@ -82,7 +82,7 @@ func TestLoggingIDExtraction(t *testing.T) {
 				t.Errorf("expected span id %q but got %q", tc.wantSpanID, spid)
 			}
 
-			eid := ExecutionIDFromContext(ctx); 
+			eid := ExecutionIDFromContext(ctx)
 			if tc.wantExecutionID != "" && eid != tc.wantExecutionID {
 				t.Errorf("expected execution id %q but got %q", tc.wantExecutionID, eid)
 			}
