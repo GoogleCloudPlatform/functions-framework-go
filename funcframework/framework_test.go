@@ -930,6 +930,48 @@ func TestDeclarativeFunctionCloudEvent(t *testing.T) {
 	}
 }
 
+func TestCloudEventFunctionLoggingIDs(t *testing.T) {
+	defer cleanup()
+	target := "TestCloudEventFunctionLoggingIDs"
+	os.Setenv("FUNCTION_TARGET", target)
+	var executionID, traceID, spanID string
+	functions.CloudEvent(target, func(ctx context.Context, e cloudevents.Event) error {
+		executionID = ExecutionIDFromContext(ctx)
+		traceID = TraceIDFromContext(ctx)
+		spanID = SpanIDFromContext(ctx)
+		return nil
+	})
+
+	server, err := initServer()
+	if err != nil {
+		t.Fatalf("initServer(): %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Ce-Id", "event-id")
+	req.Header.Set("Ce-Source", "//example.com/source")
+	req.Header.Set("Ce-Specversion", "1.0")
+	req.Header.Set("Ce-Type", "example.type")
+	req.Header.Set("Function-Execution-Id", "test-execution-id")
+	req.Header.Set("X-Cloud-Trace-Context", "105445aa7843bc8bf206b120001000/1;o=1")
+	rec := httptest.NewRecorder()
+	server.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d: %s", rec.Code, http.StatusOK, rec.Body)
+	}
+	if want := "test-execution-id"; executionID != want {
+		t.Errorf("ExecutionIDFromContext() = %q, want %q", executionID, want)
+	}
+	if want := "105445aa7843bc8bf206b120001000"; traceID != want {
+		t.Errorf("TraceIDFromContext() = %q, want %q", traceID, want)
+	}
+	if want := "1"; spanID != want {
+		t.Errorf("SpanIDFromContext() = %q, want %q", spanID, want)
+	}
+}
+
 func TestFunctionsNotRegisteredError(t *testing.T) {
 	defer cleanup()
 	funcName := "HelloWorld"
