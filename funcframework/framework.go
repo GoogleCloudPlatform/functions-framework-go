@@ -272,7 +272,7 @@ func handleTypedReturn(w http.ResponseWriter, funcReturn []reflect.Value) {
 	firstVal := funcReturn[0].Interface()
 	if !reflect.TypeOf(firstVal).AssignableTo(errorType) {
 		returnVal, _ := json.Marshal(firstVal)
-		fmt.Fprintf(w, string(returnVal))
+		w.Write(returnVal)
 	}
 }
 
@@ -301,7 +301,7 @@ func wrapCloudEventFunction(ctx context.Context, fn func(context.Context, cloude
 		defer recoverPanic(nil, "user function execution", true)
 		err := fn(ctx, ce)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, fmtFunctionError(err))
+			fmt.Fprint(os.Stderr, fmtFunctionError(err))
 		}
 		return err
 	}

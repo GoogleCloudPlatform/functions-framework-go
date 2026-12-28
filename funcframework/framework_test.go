@@ -1225,3 +1225,24 @@ func TestTypedFunction_ConcurrentRequests(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestTypedFunction_PercentInResponse(t *testing.T) {
+	defer cleanup()
+	target := "TestTypedFunction_PercentInResponse"
+	os.Setenv("FUNCTION_TARGET", target)
+	functions.Typed(target, func(s customStruct) (customStruct, error) {
+		return s, nil
+	})
+
+	server, err := initServer()
+	if err != nil {
+		t.Fatalf("initServer(): %v", err)
+	}
+
+	want := `{"id":1,"name":"100% done, 50%d"}`
+	rec := httptest.NewRecorder()
+	server.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(want)))
+	if got := rec.Body.String(); got != want {
+		t.Errorf("response body = %q, want %q", got, want)
+	}
+}
